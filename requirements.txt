@@ -1,6 +1,6 @@
-opencv-python>=5.0
+opencv-python-headless>=4.8
 numpy>=1.26
-onnxruntime>=1.18 ; # optional, only for alternative ONNX execution
+onnxruntime>=1.18
 streamlit>=1.36
 pandas>=2.0
 plotly>=5.18
