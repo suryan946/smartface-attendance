@@ -1,0 +1,11 @@
+data/
+keys/
+exports/
+__pycache__/
+*.pyc
+*.log
+tests/smoke_test.db
+tests/unit_test.db
+tests/smoke_test.key
+tests/unit_test.key
+tests/exports/

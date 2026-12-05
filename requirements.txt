@@ -1,0 +1,14 @@
+opencv-python>=5.0
+numpy>=1.26
+onnxruntime>=1.18 ; # optional, only for alternative ONNX execution
+streamlit>=1.36
+pandas>=2.0
+plotly>=5.18
+matplotlib>=3.8
+openpyxl>=3.1
+bcrypt>=4.1
+cryptography>=42.0
+pillow>=10.0
+pytest>=8.0
+# Optional, only if you switch config.USE_MYSQL = True:
+# mysql-connector-python>=8.3
