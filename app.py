@@ -241,6 +241,81 @@ def page_live() -> None:
 
     from modules.face_recognition import get_recognizer
 
+    # Try to open webcam; fall back to photo upload on cloud
+    cap = cv2.VideoCapture(0)
+    has_camera = cap.isOpened()
+    if cap.isOpened():
+        cap.release()
+    
+    if not has_camera:
+        # Streamlit Cloud: photo upload mode
+        st.warning("📸 **Webcam not available** (running on cloud/web). "
+                  "Upload a face photo for recognition instead.")
+        uploaded_file = st.file_uploader("Upload face photo", 
+                                        type=["jpg", "jpeg", "png"])
+        if not uploaded_file:
+            return
+        
+        # Process uploaded photo
+        img = Image.open(uploaded_file).convert("RGB")
+        frame = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+        
+        from modules.face_detection import get_detector
+        detector = get_detector()
+        recognizer = get_recognizer()
+        recognizer.reload_gallery()
+        
+        faces = detector.detect(frame)
+        feed.image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), channels="RGB")
+        
+        if len(faces) != 1:
+            st.error(f"Expected 1 face, found {len(faces)}. Please upload a clear photo with 1 face.")
+            return
+        
+        f = faces[0]
+        embedding = recognizer.get_embedding(frame, f)
+        if embedding is None:
+            st.error("Poor image quality (blurry or dark). Please try another photo.")
+            return
+        
+        # Perform recognition
+        res = recognizer.identify(embedding, threshold=threshold)
+        if res.matched:
+            emp = Database.query_one(
+                "SELECT id, employee_id, name FROM employees WHERE id = ?",
+                (res.employee_db_id,))
+            status.success(
+                f"✅ **{emp['name']}** ({emp['employee_id']}) - "
+                f"RECOGNIZED (similarity: {res.similarity:.3f})"
+            )
+            # Log the recognition
+            import modules.attendance as att
+            ok, msg = att.check_in_or_out(emp['id'],
+                                         actor=st.session_state["username"])
+            if ok:
+                st.info(f"✅ {msg}")
+            else:
+                st.warning(f"⚠️ {msg}")
+        else:
+            status.error(f"🚫 Unknown Person - Access Denied")
+            status.caption(f"Best match similarity: {res.similarity:.3f} "
+                          f"(threshold: {threshold:.3f})")
+        
+        # Show latest recognitions
+        with logbox:
+            st.subheader("Latest recognitions")
+            rows = Database.query(
+                "SELECT rl.event_time, e.employee_id, e.name, rl.event_type, "
+                "rl.similarity, rl.liveness_ok "
+                "FROM recognition_logs rl "
+                "LEFT JOIN employees e ON rl.employee_fk = e.id "
+                "ORDER BY rl.id DESC LIMIT 10"
+            )
+            st.dataframe(pd.DataFrame(rows), use_container_width=True,
+                        hide_index=True)
+        return
+    
+    # Webcam mode (local deployment)
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
         st.error("Cannot access the webcam. Check that no other app is "
