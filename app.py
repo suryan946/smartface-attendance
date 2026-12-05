@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 # make sibling packages importable when launched from the project root
 sys.path.insert(0, str(Path(__file__).parent))
@@ -348,6 +349,93 @@ def page_register() -> None:
     st.subheader(
         f"2. Capture faces - {st.session_state['pending_capture_name']}"
     )
+    
+    # Attempt webcam capture; fall back to file upload on web/cloud
+    cap = cv2.VideoCapture(0)
+    use_upload = not cap.isOpened()
+    if cap.isOpened():
+        cap.release()
+    
+    if use_upload:
+        st.info("📸 **Webcam not available** (running on cloud/web). "
+                "Upload 8+ face photos instead (JPG/PNG, clear face, "
+                "different angles/expressions).")
+        uploaded_files = st.file_uploader(
+            "Upload face images",
+            type=["jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+        )
+        if not uploaded_files:
+            return
+        if len(uploaded_files) < 8:
+            st.warning(f"⚠️ Uploaded {len(uploaded_files)} images. "
+                      f"Upload at least 8 for better accuracy.")
+        
+        embeddings: list[np.ndarray] = []
+        import modules.face_detection as fd
+        detector = fd.get_detector()
+        from modules.face_recognition import get_recognizer
+        recognizer = get_recognizer()
+        recognizer.reload_gallery()
+        
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+        
+        for idx, uploaded_file in enumerate(uploaded_files):
+            status_text.info(f"Processing image {idx+1}/{len(uploaded_files)}...")
+            img = Image.open(uploaded_file).convert("RGB")
+            frame = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+            
+            faces = detector.detect(frame)
+            if len(faces) != 1:
+                status_text.warning(
+                    f"⚠️ {uploaded_file.name}: Expected 1 face, "
+                    f"found {len(faces)}. Skipped."
+                )
+                continue
+            
+            f = faces[0]
+            x, y, w, h = f.bbox
+            if w < config.MIN_FACE_SIZE_PX:
+                status_text.warning(
+                    f"⚠️ {uploaded_file.name}: Face too small. Skipped."
+                )
+                continue
+            
+            embv = recognizer.get_embedding(frame, f)
+            if embv is None:
+                status_text.warning(
+                    f"⚠️ {uploaded_file.name}: Poor quality "
+                    f"(blur/dark). Skipped."
+                )
+                continue
+            
+            from modules.face_registration import check_duplicate_face
+            is_dup, who = check_duplicate_face(embv)
+            if is_dup:
+                st.error(f"Registration blocked: {who}")
+                return
+            
+            embeddings.append(embv)
+            progress_bar.progress((idx + 1) / len(uploaded_files))
+        
+        status_text.empty()
+        progress_bar.empty()
+        
+        if len(embeddings) < 8:
+            st.error(f"Only {len(embeddings)} usable images. "
+                    f"Upload 8+ clear face photos (different angles).")
+            return
+        
+        n = store_embeddings(db_id, embeddings)
+        st.success(
+            f"✅ Registered {n} encrypted embedding templates. "
+            "The employee can now check in with their face."
+        )
+        del st.session_state["pending_face_capture"]
+        st.rerun()
+    
+    # Webcam mode (local deployment)
     st.info(f"Look straight at the camera. The system captures "
             f"{config.REGISTRATION_NUM_IMAGES} images automatically; "
             f"turn slightly between captures for best results.")
